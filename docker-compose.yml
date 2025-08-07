@@ -1,0 +1,21 @@
+version: '3.8'
+
+services:
+  efinity:
+    image: efinity:2024.2-patched
+    container_name: efinity
+    privileged: true
+    devices:
+      - "/dev/bus/usb:/dev/bus/usb"
+      - "/dev/ttyUSB0:/dev/ttyUSB0"
+    volumes:
+      - /tmp/.X11-unix:/tmp/.X11-unix
+      - .:/workspace
+      - /dev:/dev
+    environment:
+      - DISPLAY=$DISPLAY
+      - LM_LICENSE_FILE=${LM_LICENSE_FILE:-5000@license-server}
+    working_dir: /workspace
+    stdin_open: true
+    tty: true
+    entrypoint: ["/home/lattice/entrypoint.sh"]

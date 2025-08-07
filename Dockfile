@@ -1,0 +1,93 @@
+# =============================
+# Efinity 2024.2 Docker 镜像
+# Ubuntu 22.04 + 补丁 + iVerilog + USB 驱动
+# =============================
+ARG UBUNTU_VERSION=22.04
+FROM ubuntu:${UBUNTU_VERSION}
+
+# 非交互式
+ENV DEBIAN_FRONTEND=noninteractive
+
+# 版本参数
+ARG EF_VERSION=2024.2
+ARG EF_TAR=efinity-${EF_VERSION}-linux_x64.tar.bz2
+ARG PATCH_ZIP=efinity-${EF_VERSION}-patch.zip
+
+# 路径
+ENV EF_ROOT /opt/efinity/${EF_VERSION}
+ENV PATH ${EF_ROOT}/bin:${PATH}
+ENV LM_LICENSE_FILE 5000@license-server
+
+# 创建用户
+RUN useradd -m -s /bin/bash lattice && \
+    echo "lattice ALL=(ALL) NOPASSWD:ALL" >> /etc/sudoers
+
+USER lattice
+WORKDIR /home/lattice
+
+# 复制脚本
+COPY --chown=lattice:lattice scripts/*.sh /home/lattice/scripts/
+RUN chmod +x scripts/*.sh
+
+# -----------------------------
+# 1. 安装系统依赖
+# -----------------------------
+RUN scripts/install_deps.sh
+
+# -----------------------------
+# 2. 安装 iVerilog & GTKWave
+# -----------------------------
+RUN scripts/install_iverilog.sh
+
+# -----------------------------
+# 3. 安装 Efinity 主程序
+# -----------------------------
+COPY --chown=lattice:lattice ${EF_TAR} /home/lattice/
+RUN echo "解压 Efinity ${EF_VERSION}..." && \
+    mkdir -p ${EF_ROOT} && \
+    tar -xjvf ${EF_TAR} -C ${EF_ROOT} --strip-components=1 && \
+    rm -f ${EF_TAR} && \
+    echo "Efinity 安装完成"
+
+# -----------------------------
+# 4. 打补丁（静默）
+# -----------------------------
+ARG APPLY_PATCH=true
+COPY --chown=lattice:lattice ${PATCH_ZIP} /home/lattice/ || echo "无补丁文件，跳过..."
+
+RUN if [ "${APPLY_PATCH}" = "true" ] && [ -f "/home/lattice/${PATCH_ZIP}" ]; then \
+      echo "应用补丁: ${PATCH_ZIP}" && \
+      unzip "${PATCH_ZIP}" && \
+      cd "efinity-${EF_VERSION}-patch" && \
+      source "${EF_ROOT}/bin/setup.sh" && \
+      ./run.sh /no_think && \
+      cd / && \
+      rm -rf /home/lattice/efinity-*-patch /home/lattice/${PATCH_ZIP} && \
+      echo "✅ 补丁应用成功"; \
+    else \
+      echo "跳过补丁"; \
+    fi
+
+# -----------------------------
+# 5. 安装 USB 驱动（udev rules）
+# -----------------------------
+USER root
+RUN echo "安装 USB 驱动..." && \
+    chmod +x ${EF_ROOT}/bin/install_usb_driver.sh && \
+    . ${EF_ROOT}/bin/setup.sh && \
+    ${EF_ROOT}/bin/install_usb_driver.sh && \
+    udevadm control --reload-rules && \
+    echo "USB 驱动安装完成"
+
+# 回到用户
+USER lattice
+
+# -----------------------------
+# 入口脚本
+# -----------------------------
+COPY --chown=lattice:lattice scripts/entrypoint.sh /home/lattice/
+RUN chmod +x /home/lattice/entrypoint.sh
+
+ENTRYPOINT ["/home/lattice/entrypoint.sh"]
+CMD ["/bin/bash"]
+

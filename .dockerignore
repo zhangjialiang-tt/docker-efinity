@@ -1,0 +1,8 @@
+*
+!efinity-204.2-linux_x64.tar.bz2
+!efinity-2024.2-patch.zip
+!Dockerfile
+!build.sh
+!run.sh
+!docker-compose.yml
+!scripts/
